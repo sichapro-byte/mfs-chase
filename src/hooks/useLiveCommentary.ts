@@ -10,7 +10,20 @@ import { decodeUsed, decodeAudioDataUsed } from '../utils/audioUtils';
 import { createPromptForLiveCommentary } from '../utils/commentaryUtils';
 import { GameContextForCommentary } from '../types';
 
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+let apiKey = '';
+try {
+    if (typeof process !== 'undefined' && process.env && process.env.GEMINI_API_KEY) {
+        apiKey = process.env.GEMINI_API_KEY;
+    } else if (typeof process !== 'undefined' && process.env && process.env.API_KEY) {
+        apiKey = process.env.API_KEY;
+    } else if (typeof import.meta !== 'undefined' && (import.meta as any).env && (import.meta as any).env.VITE_GEMINI_API_KEY) {
+        apiKey = (import.meta as any).env.VITE_GEMINI_API_KEY;
+    }
+} catch (e) {
+    console.warn('Could not read API keys from environment.');
+}
+
+const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
 const initialSystemPrompt = `You are an expert live cricket commentator for an exciting arcade game. Your task is to transform factual game data into immediate, dynamic, and engaging spoken commentary.
 
@@ -116,6 +129,11 @@ export function useLiveCommentary() {
     }, [commentaryStatus]);
 
     const initLiveSession = useCallback(async () => {
+        if (!ai) {
+            setCommentaryStatus("⚠️ API Key Missing");
+            console.warn("Gemini API key is not configured. Live commentary disabled.");
+            return;
+        }
         if (liveSessionRef.current) { try { await liveSessionRef.current.close(); } catch (e) { console.warn("Error closing existing live session:", e); } liveSessionRef.current = null; isLiveSessionReadyRef.current = false; }
         try { await initAudioContext(); } catch (e: any) { setCommentaryStatus(`⚠️ Audio Err`); throw e; }
         if (!audioCtxRef.current || audioCtxRef.current.state !== 'running') { setCommentaryStatus("⚠️ Audio System Err"); throw new Error("AudioContext not running"); }
@@ -171,7 +189,7 @@ export function useLiveCommentary() {
     }, [initAudioContext, scheduleAudioCompletionCheck]);
 
     const triggerDynamicCommentary = useCallback(async (context: GameContextForCommentary): Promise<boolean> => {
-        if (!process.env.API_KEY || !liveSessionRef.current || !isLiveSessionReadyRef.current) { return false; }
+        if (!ai || !liveSessionRef.current || !isLiveSessionReadyRef.current) { return false; }
         try {
             setCommentaryStatus("📝 Creating prompt...");
             const promptText = await createPromptForLiveCommentary(context);
